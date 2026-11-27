@@ -1,0 +1,6 @@
+{
+  "name": "Personal Discussion — Bank Credited Salaried",
+  "description": "Structured credit appraisal and Personal Discussion (PD) form for bank-credited salaried loan applicants with formatted PDF report export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

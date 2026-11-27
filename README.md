@@ -1,11 +1,36 @@
-<div align="center">
+# Personal Discussion — Bank Credited Salaried & Business PD
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Installable Progressive Web App (PWA) for completing **Bank Credited Salaried** and **Business PD** credit appraisal forms with offline local draft saving, JSON backup/restore, and formatted A4 PDF report export.
 
-  <h1>Built with AI Studio</h2>
+## Run Locally
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+```bash
+npm install
+npm run dev
+```
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+Build for production:
 
-</div>
+```bash
+npm run build
+```
+
+## Push to GitHub
+
+1. Create a new empty repository on [GitHub](https://github.com/new).
+2. Extract the downloaded project folder, open a terminal inside it, and run:
+
+```bash
+git init
+git add .
+git commit -m "Initial commit: Salaried & Business PD app"
+git branch -M main
+git remote add origin https://github.com/<your-username>/<your-repo>.git
+git push -u origin main
+```
+
+## Free Public Hosting & Android APK
+
+- **Vercel / Netlify (Recommended):** Import your GitHub repository on [vercel.com](https://vercel.com) or [netlify.com](https://netlify.com) (Build command: `npm run build`, Output directory: `dist`). Your app gets a permanent public HTTPS URL automatically.
+- **GitHub Pages:** In your repository go to **Settings → Pages → Build and deployment → Source: GitHub Actions**. Pushing to `main` triggers `.github/workflows/deploy.yml`.
+- **Android APK:** Paste your public HTTPS URL into [pwabuilder.com](https://www.pwabuilder.com/) → **Package for Stores → Android** to download an installable `.apk`.
