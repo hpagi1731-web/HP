@@ -30,6 +30,7 @@ jobs:
           else
             VITE_BASE_PATH="/${{ github.event.repository.name }}/" npm run build
           fi
+      - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           path: ./dist
