@@ -1,4 +1,5 @@
 import {
+  Banknote,
   Briefcase,
   Building2,
   CheckCircle2,
@@ -15,6 +16,10 @@ import {
   type BusinessScalarKey,
   type BusinessTableKey,
 } from './components/BusinessPDForm';
+import {
+  CashSalaryForm,
+  type CashSalaryScalarKey,
+} from './components/CashSalaryForm';
 import { DynamicTable, type TableColumn } from './components/DynamicTable';
 import {
   ConfirmDialog,
@@ -45,6 +50,13 @@ import {
   createSampleBusinessFormData,
 } from './data/businessSampleData';
 import {
+  CASH_SALARY_SECTIONS,
+  computeCashSalaryProgress,
+  computeCashSalarySummary,
+  createEmptyCashSalaryFormData,
+  createSampleCashSalaryFormData,
+} from './data/cashSalarySampleData';
+import {
   SECTIONS,
   computeFinancialSummary,
   computeProgress,
@@ -62,6 +74,10 @@ import {
 } from './data/sampleData';
 import type { BusinessPDFormData } from './types/businessPdForm';
 import type {
+  CashSalaryFormData,
+  SalaryRecordFormat,
+} from './types/cashSalaryForm';
+import type {
   AssetInvestmentRow,
   BankingDetailRow,
   CoApplicantRow,
@@ -73,12 +89,14 @@ import type {
   ReferenceRow,
 } from './types/pdForm';
 import { exportBusinessPDReportPdf } from './utils/businessPdfGenerator';
+import { exportCashSalaryReportPdf } from './utils/cashSalaryPdfGenerator';
 import { exportPDReportPdf } from './utils/pdfGenerator';
 
-type PDTab = 'salaried' | 'business';
+type PDTab = 'salaried' | 'business' | 'cash_salary';
 
 const SALARIED_STORAGE_KEY = 'pd_salaried_form_draft_v2';
 const BUSINESS_STORAGE_KEY = 'pd_business_form_draft_v1';
+const CASH_SALARY_STORAGE_KEY = 'pd_cash_salary_draft_v1';
 const ACTIVE_TAB_KEY = 'pd_active_tab_v1';
 
 type TableFieldKey =
@@ -96,11 +114,23 @@ type ScalarFieldKey = Exclude<keyof PDFormData, TableFieldKey>;
 function loadInitialTab(): PDTab {
   try {
     const saved = localStorage.getItem(ACTIVE_TAB_KEY);
-    if (saved === 'business' || saved === 'salaried') return saved;
+    if (
+      saved === 'business' ||
+      saved === 'salaried' ||
+      saved === 'cash_salary'
+    ) {
+      return saved;
+    }
   } catch {
     // ignore
   }
   return 'salaried';
+}
+
+function getDefaultSectionForTab(tab: PDTab): string {
+  if (tab === 'business') return 'bsec-overview';
+  if (tab === 'cash_salary') return 'csec-overview';
+  return 'sec-header';
 }
 
 function loadInitialSalariedData(): PDFormData {
@@ -183,6 +213,24 @@ function loadInitialBusinessData(): BusinessPDFormData {
     };
   } catch {
     return createEmptyBusinessFormData();
+  }
+}
+
+function loadInitialCashSalaryData(): CashSalaryFormData {
+  try {
+    const raw = localStorage.getItem(CASH_SALARY_STORAGE_KEY);
+    if (!raw) return createEmptyCashSalaryFormData();
+    const parsed = JSON.parse(raw) as Partial<CashSalaryFormData>;
+    const base = createEmptyCashSalaryFormData();
+    return {
+      ...base,
+      ...parsed,
+      salaryRecordFormats: Array.isArray(parsed.salaryRecordFormats)
+        ? parsed.salaryRecordFormats
+        : base.salaryRecordFormats,
+    };
+  } catch {
+    return createEmptyCashSalaryFormData();
   }
 }
 
@@ -353,14 +401,25 @@ const BUSINESS_TOP_NAV = [
   { id: 'bsec-status', label: 'Final Status' },
 ];
 
+const CASH_SALARY_TOP_NAV = [
+  { id: 'csec-overview', label: 'Overview' },
+  { id: 'csec-employer', label: 'Employer' },
+  { id: 'csec-official', label: 'Official' },
+  { id: 'csec-employee', label: 'Employee' },
+  { id: 'csec-outcome', label: 'Verification' },
+];
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<PDTab>(loadInitialTab);
   const [formData, setFormData] = useState<PDFormData>(loadInitialSalariedData);
   const [businessData, setBusinessData] = useState<BusinessPDFormData>(
     loadInitialBusinessData,
   );
+  const [cashSalaryData, setCashSalaryData] = useState<CashSalaryFormData>(
+    loadInitialCashSalaryData,
+  );
   const [activeSection, setActiveSection] = useState<string>(() =>
-    loadInitialTab() === 'business' ? 'bsec-overview' : 'sec-header',
+    getDefaultSectionForTab(loadInitialTab()),
   );
   const [clearModalOpen, setClearModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -414,8 +473,32 @@ export default function App() {
     }
   }, [businessData]);
 
-  const currentSections = activeTab === 'salaried' ? SECTIONS : BUSINESS_SECTIONS;
-  const topNavLinks = activeTab === 'salaried' ? SALARIED_TOP_NAV : BUSINESS_TOP_NAV;
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        CASH_SALARY_STORAGE_KEY,
+        JSON.stringify(cashSalaryData),
+      );
+      setLastSavedTime(
+        new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      );
+    } catch {
+      // ignore
+    }
+  }, [cashSalaryData]);
+
+  const currentSections =
+    activeTab === 'salaried'
+      ? SECTIONS
+      : activeTab === 'business'
+        ? BUSINESS_SECTIONS
+        : CASH_SALARY_SECTIONS;
+  const topNavLinks =
+    activeTab === 'salaried'
+      ? SALARIED_TOP_NAV
+      : activeTab === 'business'
+        ? BUSINESS_TOP_NAV
+        : CASH_SALARY_TOP_NAV;
 
   useEffect(() => {
     const observer = new IntersectionObserver(
@@ -451,19 +534,33 @@ export default function App() {
     () => computeBusinessFinancials(businessData),
     [businessData],
   );
+  const cashSalaryProgress = useMemo(
+    () => computeCashSalaryProgress(cashSalaryData),
+    [cashSalaryData],
+  );
+  const cashSalarySummary = useMemo(
+    () => computeCashSalarySummary(cashSalaryData),
+    [cashSalaryData],
+  );
 
   const activeOverallPercent =
     activeTab === 'salaried'
       ? salariedProgress.overallPercent
-      : businessProgress.overallPercent;
+      : activeTab === 'business'
+        ? businessProgress.overallPercent
+        : cashSalaryProgress.overallPercent;
   const activeTotalFilled =
     activeTab === 'salaried'
       ? salariedProgress.totalFilled
-      : businessProgress.totalFilled;
+      : activeTab === 'business'
+        ? businessProgress.totalFilled
+        : cashSalaryProgress.totalFilled;
   const activeTotalFields =
     activeTab === 'salaried'
       ? salariedProgress.totalFields
-      : businessProgress.totalFields;
+      : activeTab === 'business'
+        ? businessProgress.totalFields
+        : cashSalaryProgress.totalFields;
 
   // Salaried form handlers
   const updateField = useCallback((key: ScalarFieldKey, value: string) => {
@@ -657,9 +754,29 @@ export default function App() {
     [],
   );
 
+  // Cash Salary Verification form handlers
+  const updateCashSalaryField = useCallback(
+    (key: CashSalaryScalarKey, value: string) => {
+      setCashSalaryData((prev) => ({ ...prev, [key]: value }));
+    },
+    [],
+  );
+
+  const toggleCashSalaryFormat = useCallback((format: SalaryRecordFormat) => {
+    setCashSalaryData((prev) => {
+      const exists = prev.salaryRecordFormats.includes(format);
+      return {
+        ...prev,
+        salaryRecordFormats: exists
+          ? prev.salaryRecordFormats.filter((item) => item !== format)
+          : [...prev.salaryRecordFormats, format],
+      };
+    });
+  }, []);
+
   const handleSwitchTab = useCallback((tab: PDTab) => {
     setActiveTab(tab);
-    setActiveSection(tab === 'business' ? 'bsec-overview' : 'sec-header');
+    setActiveSection(getDefaultSectionForTab(tab));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
@@ -667,9 +784,12 @@ export default function App() {
     if (activeTab === 'salaried') {
       setFormData(createSampleFormData());
       showToast('Salaried PD sample data loaded.');
-    } else {
+    } else if (activeTab === 'business') {
       setBusinessData(createSampleBusinessFormData());
       showToast('Business PD sample data loaded.');
+    } else {
+      setCashSalaryData(createSampleCashSalaryFormData());
+      showToast('Cash Salary Verification sample data loaded.');
     }
   }, [activeTab, showToast]);
 
@@ -677,9 +797,12 @@ export default function App() {
     if (activeTab === 'salaried') {
       setFormData(createEmptyFormData());
       showToast('Salaried PD form cleared.');
-    } else {
+    } else if (activeTab === 'business') {
       setBusinessData(createEmptyBusinessFormData());
       showToast('Business PD form cleared.');
+    } else {
+      setCashSalaryData(createEmptyCashSalaryFormData());
+      showToast('Cash Salary Verification form cleared.');
     }
     setClearModalOpen(false);
   }, [activeTab, showToast]);
@@ -689,16 +812,34 @@ export default function App() {
       const filename =
         activeTab === 'salaried'
           ? exportPDReportPdf(formData)
-          : exportBusinessPDReportPdf(businessData);
+          : activeTab === 'business'
+            ? exportBusinessPDReportPdf(businessData)
+            : exportCashSalaryReportPdf(cashSalaryData);
       showToast(`Exported ${filename}`);
     } catch {
       showToast('Could not generate PDF. Please check your entries and try again.');
     }
-  }, [activeTab, formData, businessData, showToast]);
+  }, [activeTab, formData, businessData, cashSalaryData, showToast]);
 
   const handleExportJson = useCallback(() => {
-    const payload = activeTab === 'salaried' ? formData : businessData;
-    const prefix = activeTab === 'salaried' ? 'Salaried_PD' : 'Business_PD';
+    const payload =
+      activeTab === 'salaried'
+        ? formData
+        : activeTab === 'business'
+          ? businessData
+          : cashSalaryData;
+    const prefix =
+      activeTab === 'salaried'
+        ? 'Salaried_PD'
+        : activeTab === 'business'
+          ? 'Business_PD'
+          : 'Cash_Salary_Verification';
+    const label =
+      activeTab === 'salaried'
+        ? 'Salaried PD'
+        : activeTab === 'business'
+          ? 'Business PD'
+          : 'Cash Salary Verification';
     const appNo = payload.appNo || 'Draft';
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: 'application/json',
@@ -709,8 +850,8 @@ export default function App() {
     link.download = `${prefix}_Draft_${appNo.replace(/[^a-zA-Z0-9_-]+/g, '_')}.json`;
     link.click();
     URL.revokeObjectURL(url);
-    showToast(`Saved ${activeTab === 'salaried' ? 'Salaried' : 'Business'} PD draft JSON.`);
-  }, [activeTab, formData, businessData, showToast]);
+    showToast(`Saved ${label} draft JSON.`);
+  }, [activeTab, formData, businessData, cashSalaryData, showToast]);
 
   const handleImportJson = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -743,7 +884,7 @@ export default function App() {
               ocrSources: Array.isArray(p.ocrSources) ? p.ocrSources : base.ocrSources,
               references: Array.isArray(p.references) ? p.references : base.references,
             });
-          } else {
+          } else if (activeTab === 'business') {
             const base = createEmptyBusinessFormData();
             const p = parsed as Partial<BusinessPDFormData>;
             setBusinessData({
@@ -781,10 +922,20 @@ export default function App() {
                 : base.businessReferences,
               tpcChecks: Array.isArray(p.tpcChecks) ? p.tpcChecks : base.tpcChecks,
             });
+          } else {
+            const base = createEmptyCashSalaryFormData();
+            const p = parsed as Partial<CashSalaryFormData>;
+            setCashSalaryData({
+              ...base,
+              ...p,
+              salaryRecordFormats: Array.isArray(p.salaryRecordFormats)
+                ? p.salaryRecordFormats
+                : base.salaryRecordFormats,
+            });
           }
           showToast(`Imported draft from ${file.name}`);
         } catch {
-          showToast('Invalid JSON file. Please select a valid PD draft export.');
+          showToast('Invalid JSON file. Please select a valid draft export.');
         }
       };
       reader.readAsText(file);
@@ -807,12 +958,10 @@ export default function App() {
       <header className="no-print sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
           <a
-            href={activeTab === 'salaried' ? '#sec-header' : '#bsec-overview'}
+            href={`#${getDefaultSectionForTab(activeTab)}`}
             onClick={(e) => {
               e.preventDefault();
-              handleJumpToSection(
-                activeTab === 'salaried' ? 'sec-header' : 'bsec-overview',
-              );
+              handleJumpToSection(getDefaultSectionForTab(activeTab));
             }}
             className="shrink-0 whitespace-nowrap text-base font-bold tracking-tight text-slate-900"
           >
@@ -865,7 +1014,11 @@ export default function App() {
           <div className="rounded-xl border border-slate-200 bg-white p-4">
             <div className="flex items-baseline justify-between">
               <span className="text-xs font-semibold text-slate-700">
-                {activeTab === 'salaried' ? 'Salaried PD Progress' : 'Business PD Progress'}
+                {activeTab === 'salaried'
+                  ? 'Salaried PD Progress'
+                  : activeTab === 'business'
+                    ? 'Business PD Progress'
+                    : 'Verification Progress'}
               </span>
               <span className="font-mono text-sm font-bold text-blue-700 tabular-nums">
                 {activeOverallPercent}%
@@ -901,7 +1054,9 @@ export default function App() {
                 const counts =
                   activeTab === 'salaried'
                     ? salariedProgress.bySection[sec.id as keyof typeof salariedProgress.bySection]
-                    : businessProgress.bySection[sec.id as keyof typeof businessProgress.bySection];
+                    : activeTab === 'business'
+                      ? businessProgress.bySection[sec.id as keyof typeof businessProgress.bySection]
+                      : cashSalaryProgress.bySection[sec.id as keyof typeof cashSalaryProgress.bySection];
                 const isComplete = counts && counts.filled >= counts.total && counts.total > 0;
                 return (
                   <li key={sec.id}>
@@ -941,7 +1096,11 @@ export default function App() {
           {/* Computed Summary strictly from active tab fields */}
           <div className="rounded-xl border border-slate-200 bg-white p-4">
             <p className="text-xs font-semibold text-slate-700">
-              {activeTab === 'salaried' ? 'Cost & Loan Summary' : 'Business PD Summary'}
+              {activeTab === 'salaried'
+                ? 'Cost & Loan Summary'
+                : activeTab === 'business'
+                  ? 'Business PD Summary'
+                  : 'Verification Summary'}
             </p>
             {activeTab === 'salaried' ? (
               <dl className="mt-3 space-y-2.5 text-xs">
@@ -980,7 +1139,7 @@ export default function App() {
                   </dd>
                 </div>
               </dl>
-            ) : (
+            ) : activeTab === 'business' ? (
               <dl className="mt-3 space-y-2.5 text-xs">
                 <div className="flex items-baseline justify-between gap-2 border-b border-slate-100 pb-2">
                   <dt className="text-slate-500">Monthly Income</dt>
@@ -1012,6 +1171,47 @@ export default function App() {
                   <dt className="text-slate-500">OCR Total</dt>
                   <dd className="font-mono font-semibold text-slate-900 tabular-nums">
                     {formatINR(businessFinancials.ocrTotal)}
+                  </dd>
+                </div>
+              </dl>
+            ) : (
+              <dl className="mt-3 space-y-2.5 text-xs">
+                <div className="flex items-baseline justify-between gap-2 border-b border-slate-100 pb-2">
+                  <dt className="text-slate-500">Salary Drawn</dt>
+                  <dd className="font-mono font-semibold text-slate-900 tabular-nums">
+                    {formatINR(cashSalarySummary.salaryDrawn)}
+                  </dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-2 border-b border-slate-100 pb-2">
+                  <dt className="text-slate-500">Verified Salary</dt>
+                  <dd className="font-mono font-semibold text-slate-900 tabular-nums">
+                    {formatINR(cashSalarySummary.verifiedSalary)}
+                  </dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-2 border-b border-slate-100 pb-2">
+                  <dt className="text-slate-500">Employees Sighted</dt>
+                  <dd className="font-mono font-semibold text-slate-900 tabular-nums">
+                    {cashSalarySummary.employeesSighted}
+                  </dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-2 border-b border-slate-100 pb-2">
+                  <dt className="text-slate-500">Activity Level</dt>
+                  <dd className="font-semibold text-slate-900">
+                    {cashSalarySummary.activityLevel}
+                  </dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-slate-500">Verification</dt>
+                  <dd
+                    className={`font-semibold ${
+                      cashSalarySummary.verificationStatus === 'Satisfied'
+                        ? 'text-emerald-700'
+                        : cashSalarySummary.verificationStatus === 'Not-Satisfied'
+                          ? 'text-rose-700'
+                          : 'text-slate-900'
+                    }`}
+                  >
+                    {cashSalarySummary.verificationStatus}
                   </dd>
                 </div>
               </dl>
@@ -1055,6 +1255,20 @@ export default function App() {
               <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Business PD</span>
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'cash_salary'}
+              onClick={() => handleSwitchTab('cash_salary')}
+              className={`inline-flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-xs font-semibold transition-colors sm:flex-initial ${
+                activeTab === 'cash_salary'
+                  ? 'bg-blue-700 text-white shadow-sm'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <Banknote className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Cash Salary Verification</span>
+            </button>
           </div>
 
           {/* Document Header & Workspace Actions */}
@@ -1064,7 +1278,9 @@ export default function App() {
                 <span>
                   {activeTab === 'salaried'
                     ? 'Bank Credited Salaried'
-                    : 'Business Personal Discussion'}
+                    : activeTab === 'business'
+                      ? 'Business Personal Discussion'
+                      : 'Cash Salary Employment Verification'}
                 </span>
                 {lastSavedTime && (
                   <>
@@ -1081,7 +1297,9 @@ export default function App() {
               >
                 {activeTab === 'salaried'
                   ? 'Personal Discussion – Bank Credited Salaried'
-                  : 'Personal Discussion – Business PD'}
+                  : activeTab === 'business'
+                    ? 'Personal Discussion – Business PD'
+                    : 'Cash Salary Verification'}
               </h1>
             </div>
 
@@ -1182,6 +1400,13 @@ export default function App() {
                 onAddRow={addBusinessRow}
                 onRemoveRow={removeBusinessRow}
                 onUpdateRow={updateBusinessRow}
+              />
+            ) : activeTab === 'cash_salary' ? (
+              <CashSalaryForm
+                data={cashSalaryData}
+                progress={cashSalaryProgress}
+                onUpdateField={updateCashSalaryField}
+                onToggleSalaryFormat={toggleCashSalaryFormat}
               />
             ) : (
               <>
@@ -1978,7 +2203,9 @@ export default function App() {
                 Download the formatted A4 PDF report for{' '}
                 {activeTab === 'salaried'
                   ? 'Bank Credited Salaried PD'
-                  : 'Business PD'}
+                  : activeTab === 'business'
+                    ? 'Business PD'
+                    : 'Cash Salary Verification'}
                 .
               </div>
               <div className="flex items-center gap-2.5">
@@ -2006,8 +2233,14 @@ export default function App() {
       {/* Confirmation Modal */}
       <ConfirmDialog
         open={clearModalOpen}
-        title={`Clear ${activeTab === 'salaried' ? 'Salaried PD' : 'Business PD'} form?`}
-        message="This will erase all entered fields, table rows, and the locally saved draft for the currently open tab. The other tab will remain untouched."
+        title={`Clear ${
+          activeTab === 'salaried'
+            ? 'Salaried PD'
+            : activeTab === 'business'
+              ? 'Business PD'
+              : 'Cash Salary Verification'
+        } form?`}
+        message="This will erase all entered fields, table rows, and the locally saved draft for the currently open tab. Other tabs will remain untouched."
         confirmLabel="Clear Tab"
         onCancel={() => setClearModalOpen(false)}
         onConfirm={handleConfirmClear}
