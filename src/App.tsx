@@ -963,9 +963,14 @@ export default function App() {
               e.preventDefault();
               handleJumpToSection(getDefaultSectionForTab(activeTab));
             }}
-            className="shrink-0 whitespace-nowrap text-base font-bold tracking-tight text-slate-900"
+            className="flex min-w-0 shrink-0 flex-col leading-tight"
           >
-            Personal Discussion
+            <span className="truncate whitespace-nowrap text-sm font-bold tracking-tight text-slate-900 sm:text-base">
+              Hiteshkumar Pagi
+            </span>
+            <span className="whitespace-nowrap text-[11px] font-medium text-slate-500">
+              Personal Discussion
+            </span>
           </a>
 
           <nav
