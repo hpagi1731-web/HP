@@ -6,6 +6,7 @@ import {
   Download,
   FileDown,
   FileUp,
+  Plus,
   Printer,
   RotateCcw,
   Sparkles,
@@ -20,6 +21,7 @@ import {
   CashSalaryForm,
   type CashSalaryScalarKey,
 } from './components/CashSalaryForm';
+import { DraftsPanel } from './components/DraftsPanel';
 import { DynamicTable, type TableColumn } from './components/DynamicTable';
 import {
   ConfirmDialog,
@@ -77,6 +79,7 @@ import type {
   CashSalaryFormData,
   SalaryRecordFormat,
 } from './types/cashSalaryForm';
+import type { ActiveDraftMap, PDTab, SavedDraft } from './types/drafts';
 import type {
   AssetInvestmentRow,
   BankingDetailRow,
@@ -90,14 +93,21 @@ import type {
 } from './types/pdForm';
 import { exportBusinessPDReportPdf } from './utils/businessPdfGenerator';
 import { exportCashSalaryReportPdf } from './utils/cashSalaryPdfGenerator';
+import {
+  ACTIVE_DRAFT_IDS_KEY,
+  ACTIVE_TAB_KEY,
+  DRAFTS_STORAGE_KEY,
+  cloneDraft,
+  createNewDraft,
+  getDraftSummaryMeta,
+  getTabShortLabel,
+  loadInitialDraftStore,
+  loadInitialTab,
+  sanitizeBusinessData,
+  sanitizeCashSalaryData,
+  sanitizeSalariedData,
+} from './utils/draftStorage';
 import { exportPDReportPdf } from './utils/pdfGenerator';
-
-type PDTab = 'salaried' | 'business' | 'cash_salary';
-
-const SALARIED_STORAGE_KEY = 'pd_salaried_form_draft_v2';
-const BUSINESS_STORAGE_KEY = 'pd_business_form_draft_v1';
-const CASH_SALARY_STORAGE_KEY = 'pd_cash_salary_draft_v1';
-const ACTIVE_TAB_KEY = 'pd_active_tab_v1';
 
 type TableFieldKey =
   | 'coApplicants'
@@ -111,127 +121,10 @@ type TableFieldKey =
 
 type ScalarFieldKey = Exclude<keyof PDFormData, TableFieldKey>;
 
-function loadInitialTab(): PDTab {
-  try {
-    const saved = localStorage.getItem(ACTIVE_TAB_KEY);
-    if (
-      saved === 'business' ||
-      saved === 'salaried' ||
-      saved === 'cash_salary'
-    ) {
-      return saved;
-    }
-  } catch {
-    // ignore
-  }
-  return 'salaried';
-}
-
 function getDefaultSectionForTab(tab: PDTab): string {
   if (tab === 'business') return 'bsec-overview';
   if (tab === 'cash_salary') return 'csec-overview';
   return 'sec-header';
-}
-
-function loadInitialSalariedData(): PDFormData {
-  try {
-    const raw = localStorage.getItem(SALARIED_STORAGE_KEY);
-    if (!raw) return createEmptyFormData();
-    const parsed = JSON.parse(raw) as Partial<PDFormData>;
-    const base = createEmptyFormData();
-    return {
-      ...base,
-      ...parsed,
-      coApplicants: Array.isArray(parsed.coApplicants)
-        ? parsed.coApplicants
-        : base.coApplicants,
-      priorWork: Array.isArray(parsed.priorWork) ? parsed.priorWork : base.priorWork,
-      otherIncome: Array.isArray(parsed.otherIncome)
-        ? parsed.otherIncome
-        : base.otherIncome,
-      bankingDetails: Array.isArray(parsed.bankingDetails)
-        ? parsed.bankingDetails
-        : base.bankingDetails,
-      otherLoans: Array.isArray(parsed.otherLoans)
-        ? parsed.otherLoans
-        : base.otherLoans,
-      assetsAndInvestments: Array.isArray(parsed.assetsAndInvestments)
-        ? parsed.assetsAndInvestments
-        : base.assetsAndInvestments,
-      ocrSources: Array.isArray(parsed.ocrSources)
-        ? parsed.ocrSources
-        : base.ocrSources,
-      references: Array.isArray(parsed.references)
-        ? parsed.references
-        : base.references,
-    };
-  } catch {
-    return createEmptyFormData();
-  }
-}
-
-function loadInitialBusinessData(): BusinessPDFormData {
-  try {
-    const raw = localStorage.getItem(BUSINESS_STORAGE_KEY);
-    if (!raw) return createEmptyBusinessFormData();
-    const parsed = JSON.parse(raw) as Partial<BusinessPDFormData>;
-    const base = createEmptyBusinessFormData();
-    return {
-      ...base,
-      ...parsed,
-      registrations: Array.isArray(parsed.registrations)
-        ? parsed.registrations
-        : base.registrations,
-      documentsVerified: Array.isArray(parsed.documentsVerified)
-        ? parsed.documentsVerified
-        : base.documentsVerified,
-      businessIncomes: Array.isArray(parsed.businessIncomes)
-        ? parsed.businessIncomes
-        : base.businessIncomes,
-      businessExpenses: Array.isArray(parsed.businessExpenses)
-        ? parsed.businessExpenses
-        : base.businessExpenses,
-      additionalIncomes: Array.isArray(parsed.additionalIncomes)
-        ? parsed.additionalIncomes
-        : base.additionalIncomes,
-      coAppClubbedIncomes: Array.isArray(parsed.coAppClubbedIncomes)
-        ? parsed.coAppClubbedIncomes
-        : base.coAppClubbedIncomes,
-      householdExpenses: Array.isArray(parsed.householdExpenses)
-        ? parsed.householdExpenses
-        : base.householdExpenses,
-      existingLoans: Array.isArray(parsed.existingLoans)
-        ? parsed.existingLoans
-        : base.existingLoans,
-      personalAssets: Array.isArray(parsed.personalAssets)
-        ? parsed.personalAssets
-        : base.personalAssets,
-      businessReferences: Array.isArray(parsed.businessReferences)
-        ? parsed.businessReferences
-        : base.businessReferences,
-      tpcChecks: Array.isArray(parsed.tpcChecks) ? parsed.tpcChecks : base.tpcChecks,
-    };
-  } catch {
-    return createEmptyBusinessFormData();
-  }
-}
-
-function loadInitialCashSalaryData(): CashSalaryFormData {
-  try {
-    const raw = localStorage.getItem(CASH_SALARY_STORAGE_KEY);
-    if (!raw) return createEmptyCashSalaryFormData();
-    const parsed = JSON.parse(raw) as Partial<CashSalaryFormData>;
-    const base = createEmptyCashSalaryFormData();
-    return {
-      ...base,
-      ...parsed,
-      salaryRecordFormats: Array.isArray(parsed.salaryRecordFormats)
-        ? parsed.salaryRecordFormats
-        : base.salaryRecordFormats,
-    };
-  } catch {
-    return createEmptyCashSalaryFormData();
-  }
 }
 
 const CO_APPLICANT_COLUMNS: TableColumn<CoApplicantRow>[] = [
@@ -410,18 +303,30 @@ const CASH_SALARY_TOP_NAV = [
 ];
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<PDTab>(loadInitialTab);
-  const [formData, setFormData] = useState<PDFormData>(loadInitialSalariedData);
-  const [businessData, setBusinessData] = useState<BusinessPDFormData>(
-    loadInitialBusinessData,
+  const initialBootRef = useRef<{
+    tab: PDTab;
+    drafts: SavedDraft[];
+    activeDraftIds: ActiveDraftMap;
+  } | null>(null);
+  if (!initialBootRef.current) {
+    const tab = loadInitialTab();
+    const store = loadInitialDraftStore(tab);
+    initialBootRef.current = { tab, ...store };
+  }
+
+  const [activeTab, setActiveTab] = useState<PDTab>(initialBootRef.current.tab);
+  const [drafts, setDrafts] = useState<SavedDraft[]>(
+    initialBootRef.current.drafts,
   );
-  const [cashSalaryData, setCashSalaryData] = useState<CashSalaryFormData>(
-    loadInitialCashSalaryData,
+  const [activeDraftIds, setActiveDraftIds] = useState<ActiveDraftMap>(
+    initialBootRef.current.activeDraftIds,
   );
   const [activeSection, setActiveSection] = useState<string>(() =>
-    getDefaultSectionForTab(loadInitialTab()),
+    getDefaultSectionForTab(initialBootRef.current!.tab),
   );
   const [clearModalOpen, setClearModalOpen] = useState(false);
+  const [draftPendingDelete, setDraftPendingDelete] =
+    useState<SavedDraft | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [lastSavedTime, setLastSavedTime] = useState<string>('');
   const importInputRef = useRef<HTMLInputElement | null>(null);
@@ -453,39 +358,163 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(SALARIED_STORAGE_KEY, JSON.stringify(formData));
+      localStorage.setItem(DRAFTS_STORAGE_KEY, JSON.stringify(drafts));
       setLastSavedTime(
         new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       );
     } catch {
       // ignore
     }
-  }, [formData]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(BUSINESS_STORAGE_KEY, JSON.stringify(businessData));
-      setLastSavedTime(
-        new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      );
-    } catch {
-      // ignore
-    }
-  }, [businessData]);
+  }, [drafts]);
 
   useEffect(() => {
     try {
       localStorage.setItem(
-        CASH_SALARY_STORAGE_KEY,
-        JSON.stringify(cashSalaryData),
-      );
-      setLastSavedTime(
-        new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        ACTIVE_DRAFT_IDS_KEY,
+        JSON.stringify(activeDraftIds),
       );
     } catch {
       // ignore
     }
-  }, [cashSalaryData]);
+  }, [activeDraftIds]);
+
+  const activeSalariedDraft = useMemo(() => {
+    const targetId = activeDraftIds.salaried;
+    return (
+      drafts.find(
+        (d): d is Extract<SavedDraft, { tab: 'salaried' }> =>
+          d.tab === 'salaried' && d.id === targetId,
+      ) ??
+      drafts.find(
+        (d): d is Extract<SavedDraft, { tab: 'salaried' }> =>
+          d.tab === 'salaried',
+      ) ??
+      null
+    );
+  }, [drafts, activeDraftIds.salaried]);
+
+  const activeBusinessDraft = useMemo(() => {
+    const targetId = activeDraftIds.business;
+    return (
+      drafts.find(
+        (d): d is Extract<SavedDraft, { tab: 'business' }> =>
+          d.tab === 'business' && d.id === targetId,
+      ) ??
+      drafts.find(
+        (d): d is Extract<SavedDraft, { tab: 'business' }> =>
+          d.tab === 'business',
+      ) ??
+      null
+    );
+  }, [drafts, activeDraftIds.business]);
+
+  const activeCashSalaryDraft = useMemo(() => {
+    const targetId = activeDraftIds.cash_salary;
+    return (
+      drafts.find(
+        (d): d is Extract<SavedDraft, { tab: 'cash_salary' }> =>
+          d.tab === 'cash_salary' && d.id === targetId,
+      ) ??
+      drafts.find(
+        (d): d is Extract<SavedDraft, { tab: 'cash_salary' }> =>
+          d.tab === 'cash_salary',
+      ) ??
+      null
+    );
+  }, [drafts, activeDraftIds.cash_salary]);
+
+  const activeDraft =
+    activeTab === 'salaried'
+      ? activeSalariedDraft
+      : activeTab === 'business'
+        ? activeBusinessDraft
+        : activeCashSalaryDraft;
+
+  const activeDraftId = activeDraft?.id ?? '';
+  const activeDraftMeta = useMemo(
+    () => (activeDraft ? getDraftSummaryMeta(activeDraft) : null),
+    [activeDraft],
+  );
+
+  const emptySalariedFallback = useMemo(() => createEmptyFormData(), []);
+  const emptyBusinessFallback = useMemo(() => createEmptyBusinessFormData(), []);
+  const emptyCashSalaryFallback = useMemo(
+    () => createEmptyCashSalaryFormData(),
+    [],
+  );
+
+  const formData = activeSalariedDraft?.data ?? emptySalariedFallback;
+  const businessData = activeBusinessDraft?.data ?? emptyBusinessFallback;
+  const cashSalaryData = activeCashSalaryDraft?.data ?? emptyCashSalaryFallback;
+
+  const updateSalariedData = useCallback(
+    (updater: (prev: PDFormData) => PDFormData) => {
+      const targetId = activeSalariedDraft?.id;
+      const now = new Date().toISOString();
+      if (!targetId) {
+        const fresh = createNewDraft('salaried', updater(createEmptyFormData()));
+        setDrafts((prev) => [fresh, ...prev]);
+        setActiveDraftIds((prev) => ({ ...prev, salaried: fresh.id }));
+        return;
+      }
+      setDrafts((prev) =>
+        prev.map((d) =>
+          d.id === targetId && d.tab === 'salaried'
+            ? { ...d, updatedAt: now, data: updater(d.data) }
+            : d,
+        ),
+      );
+    },
+    [activeSalariedDraft?.id],
+  );
+
+  const updateBusinessData = useCallback(
+    (updater: (prev: BusinessPDFormData) => BusinessPDFormData) => {
+      const targetId = activeBusinessDraft?.id;
+      const now = new Date().toISOString();
+      if (!targetId) {
+        const fresh = createNewDraft(
+          'business',
+          updater(createEmptyBusinessFormData()),
+        );
+        setDrafts((prev) => [fresh, ...prev]);
+        setActiveDraftIds((prev) => ({ ...prev, business: fresh.id }));
+        return;
+      }
+      setDrafts((prev) =>
+        prev.map((d) =>
+          d.id === targetId && d.tab === 'business'
+            ? { ...d, updatedAt: now, data: updater(d.data) }
+            : d,
+        ),
+      );
+    },
+    [activeBusinessDraft?.id],
+  );
+
+  const updateCashSalaryData = useCallback(
+    (updater: (prev: CashSalaryFormData) => CashSalaryFormData) => {
+      const targetId = activeCashSalaryDraft?.id;
+      const now = new Date().toISOString();
+      if (!targetId) {
+        const fresh = createNewDraft(
+          'cash_salary',
+          updater(createEmptyCashSalaryFormData()),
+        );
+        setDrafts((prev) => [fresh, ...prev]);
+        setActiveDraftIds((prev) => ({ ...prev, cash_salary: fresh.id }));
+        return;
+      }
+      setDrafts((prev) =>
+        prev.map((d) =>
+          d.id === targetId && d.tab === 'cash_salary'
+            ? { ...d, updatedAt: now, data: updater(d.data) }
+            : d,
+        ),
+      );
+    },
+    [activeCashSalaryDraft?.id],
+  );
 
   const currentSections =
     activeTab === 'salaried'
@@ -519,7 +548,7 @@ export default function App() {
     });
 
     return () => observer.disconnect();
-  }, [activeTab, currentSections]);
+  }, [activeTab, activeDraftId, currentSections]);
 
   const salariedProgress = useMemo(() => computeProgress(formData), [formData]);
   const salariedFinancials = useMemo(
@@ -563,9 +592,12 @@ export default function App() {
         : cashSalaryProgress.totalFields;
 
   // Salaried form handlers
-  const updateField = useCallback((key: ScalarFieldKey, value: string) => {
-    setFormData((prev) => ({ ...prev, [key]: value }));
-  }, []);
+  const updateField = useCallback(
+    (key: ScalarFieldKey, value: string) => {
+      updateSalariedData((prev) => ({ ...prev, [key]: value }));
+    },
+    [updateSalariedData],
+  );
 
   const updateTableRow = useCallback(
     <K extends TableFieldKey>(
@@ -574,78 +606,90 @@ export default function App() {
       field: keyof PDFormData[K][number],
       value: string,
     ) => {
-      setFormData((prev) => ({
+      updateSalariedData((prev) => ({
         ...prev,
         [tableKey]: (prev[tableKey] as Array<{ id: string }>).map((row) =>
           row.id === rowId ? { ...row, [field]: value } : row,
         ),
       }));
     },
-    [],
+    [updateSalariedData],
   );
 
-  const addTableRow = useCallback((tableKey: TableFieldKey) => {
-    setFormData((prev) => {
-      switch (tableKey) {
-        case 'coApplicants':
-          return {
-            ...prev,
-            coApplicants: [...prev.coApplicants, createEmptyCoApplicant()],
-          };
-        case 'priorWork':
-          return { ...prev, priorWork: [...prev.priorWork, createEmptyPriorWork()] };
-        case 'otherIncome':
-          return {
-            ...prev,
-            otherIncome: [...prev.otherIncome, createEmptyOtherIncome()],
-          };
-        case 'bankingDetails':
-          return {
-            ...prev,
-            bankingDetails: [...prev.bankingDetails, createEmptyBankingDetail()],
-          };
-        case 'otherLoans':
-          return {
-            ...prev,
-            otherLoans: [...prev.otherLoans, createEmptyOtherLoan()],
-          };
-        case 'assetsAndInvestments':
-          return {
-            ...prev,
-            assetsAndInvestments: [
-              ...prev.assetsAndInvestments,
-              createEmptyAssetInvestment(),
-            ],
-          };
-        case 'ocrSources':
-          return {
-            ...prev,
-            ocrSources: [...prev.ocrSources, createEmptyOcrSource()],
-          };
-        case 'references':
-          return {
-            ...prev,
-            references: [...prev.references, createEmptyReference()],
-          };
-      }
-    });
-  }, []);
+  const addTableRow = useCallback(
+    (tableKey: TableFieldKey) => {
+      updateSalariedData((prev) => {
+        switch (tableKey) {
+          case 'coApplicants':
+            return {
+              ...prev,
+              coApplicants: [...prev.coApplicants, createEmptyCoApplicant()],
+            };
+          case 'priorWork':
+            return {
+              ...prev,
+              priorWork: [...prev.priorWork, createEmptyPriorWork()],
+            };
+          case 'otherIncome':
+            return {
+              ...prev,
+              otherIncome: [...prev.otherIncome, createEmptyOtherIncome()],
+            };
+          case 'bankingDetails':
+            return {
+              ...prev,
+              bankingDetails: [
+                ...prev.bankingDetails,
+                createEmptyBankingDetail(),
+              ],
+            };
+          case 'otherLoans':
+            return {
+              ...prev,
+              otherLoans: [...prev.otherLoans, createEmptyOtherLoan()],
+            };
+          case 'assetsAndInvestments':
+            return {
+              ...prev,
+              assetsAndInvestments: [
+                ...prev.assetsAndInvestments,
+                createEmptyAssetInvestment(),
+              ],
+            };
+          case 'ocrSources':
+            return {
+              ...prev,
+              ocrSources: [...prev.ocrSources, createEmptyOcrSource()],
+            };
+          case 'references':
+            return {
+              ...prev,
+              references: [...prev.references, createEmptyReference()],
+            };
+        }
+      });
+    },
+    [updateSalariedData],
+  );
 
-  const removeTableRow = useCallback((tableKey: TableFieldKey, rowId: string) => {
-    setFormData((prev) => ({
-      ...prev,
-      [tableKey]: (prev[tableKey] as Array<{ id: string }>).filter(
-        (row) => row.id !== rowId,
-      ),
-    }));
-  }, []);
+  const removeTableRow = useCallback(
+    (tableKey: TableFieldKey, rowId: string) => {
+      updateSalariedData((prev) => ({
+        ...prev,
+        [tableKey]: (prev[tableKey] as Array<{ id: string }>).filter(
+          (row) => row.id !== rowId,
+        ),
+      }));
+    },
+    [updateSalariedData],
+  );
 
   // Business form handlers
   const updateBusinessField = useCallback(
     (key: BusinessScalarKey, value: string) => {
-      setBusinessData((prev) => ({ ...prev, [key]: value }));
+      updateBusinessData((prev) => ({ ...prev, [key]: value }));
     },
-    [],
+    [updateBusinessData],
   );
 
   const updateBusinessRow = useCallback(
@@ -655,157 +699,283 @@ export default function App() {
       field: keyof BusinessPDFormData[K][number],
       value: string,
     ) => {
-      setBusinessData((prev) => ({
+      updateBusinessData((prev) => ({
         ...prev,
         [tableKey]: (prev[tableKey] as Array<{ id: string }>).map((row) =>
           row.id === rowId ? { ...row, [field]: value } : row,
         ),
       }));
     },
-    [],
+    [updateBusinessData],
   );
 
-  const addBusinessRow = useCallback((tableKey: BusinessTableKey) => {
-    setBusinessData((prev) => {
-      switch (tableKey) {
-        case 'registrations':
-          return {
-            ...prev,
-            registrations: [...prev.registrations, createEmptyRegistration()],
-          };
-        case 'documentsVerified':
-          return {
-            ...prev,
-            documentsVerified: [...prev.documentsVerified, createEmptyDocVerified()],
-          };
-        case 'businessIncomes':
-          return {
-            ...prev,
-            businessIncomes: [...prev.businessIncomes, createEmptyBusinessIncome()],
-          };
-        case 'businessExpenses':
-          return {
-            ...prev,
-            businessExpenses: [...prev.businessExpenses, createEmptyBusinessExpense()],
-          };
-        case 'additionalIncomes':
-          return {
-            ...prev,
-            additionalIncomes: [
-              ...prev.additionalIncomes,
-              createEmptyAdditionalIncome(),
-            ],
-          };
-        case 'coAppClubbedIncomes':
-          return {
-            ...prev,
-            coAppClubbedIncomes: [
-              ...prev.coAppClubbedIncomes,
-              createEmptyCoAppClubbedIncome(),
-            ],
-          };
-        case 'householdExpenses':
-          return {
-            ...prev,
-            householdExpenses: [
-              ...prev.householdExpenses,
-              createEmptyHouseholdExpense(),
-            ],
-          };
-        case 'existingLoans':
-          return {
-            ...prev,
-            existingLoans: [
-              ...prev.existingLoans,
-              createEmptyBusinessExistingLoan(),
-            ],
-          };
-        case 'personalAssets':
-          return {
-            ...prev,
-            personalAssets: [...prev.personalAssets, createEmptyPersonalAsset()],
-          };
-        case 'businessReferences':
-          return {
-            ...prev,
-            businessReferences: [
-              ...prev.businessReferences,
-              createEmptyBusinessReference(),
-            ],
-          };
-        case 'tpcChecks':
-          return {
-            ...prev,
-            tpcChecks: [...prev.tpcChecks, createEmptyTpcCheck()],
-          };
-      }
-    });
-  }, []);
+  const addBusinessRow = useCallback(
+    (tableKey: BusinessTableKey) => {
+      updateBusinessData((prev) => {
+        switch (tableKey) {
+          case 'registrations':
+            return {
+              ...prev,
+              registrations: [...prev.registrations, createEmptyRegistration()],
+            };
+          case 'documentsVerified':
+            return {
+              ...prev,
+              documentsVerified: [
+                ...prev.documentsVerified,
+                createEmptyDocVerified(),
+              ],
+            };
+          case 'businessIncomes':
+            return {
+              ...prev,
+              businessIncomes: [
+                ...prev.businessIncomes,
+                createEmptyBusinessIncome(),
+              ],
+            };
+          case 'businessExpenses':
+            return {
+              ...prev,
+              businessExpenses: [
+                ...prev.businessExpenses,
+                createEmptyBusinessExpense(),
+              ],
+            };
+          case 'additionalIncomes':
+            return {
+              ...prev,
+              additionalIncomes: [
+                ...prev.additionalIncomes,
+                createEmptyAdditionalIncome(),
+              ],
+            };
+          case 'coAppClubbedIncomes':
+            return {
+              ...prev,
+              coAppClubbedIncomes: [
+                ...prev.coAppClubbedIncomes,
+                createEmptyCoAppClubbedIncome(),
+              ],
+            };
+          case 'householdExpenses':
+            return {
+              ...prev,
+              householdExpenses: [
+                ...prev.householdExpenses,
+                createEmptyHouseholdExpense(),
+              ],
+            };
+          case 'existingLoans':
+            return {
+              ...prev,
+              existingLoans: [
+                ...prev.existingLoans,
+                createEmptyBusinessExistingLoan(),
+              ],
+            };
+          case 'personalAssets':
+            return {
+              ...prev,
+              personalAssets: [
+                ...prev.personalAssets,
+                createEmptyPersonalAsset(),
+              ],
+            };
+          case 'businessReferences':
+            return {
+              ...prev,
+              businessReferences: [
+                ...prev.businessReferences,
+                createEmptyBusinessReference(),
+              ],
+            };
+          case 'tpcChecks':
+            return {
+              ...prev,
+              tpcChecks: [...prev.tpcChecks, createEmptyTpcCheck()],
+            };
+        }
+      });
+    },
+    [updateBusinessData],
+  );
 
   const removeBusinessRow = useCallback(
     (tableKey: BusinessTableKey, rowId: string) => {
-      setBusinessData((prev) => ({
+      updateBusinessData((prev) => ({
         ...prev,
         [tableKey]: (prev[tableKey] as Array<{ id: string }>).filter(
           (row) => row.id !== rowId,
         ),
       }));
     },
-    [],
+    [updateBusinessData],
   );
 
   // Cash Salary Verification form handlers
   const updateCashSalaryField = useCallback(
     (key: CashSalaryScalarKey, value: string) => {
-      setCashSalaryData((prev) => ({ ...prev, [key]: value }));
+      updateCashSalaryData((prev) => ({ ...prev, [key]: value }));
     },
-    [],
+    [updateCashSalaryData],
   );
 
-  const toggleCashSalaryFormat = useCallback((format: SalaryRecordFormat) => {
-    setCashSalaryData((prev) => {
-      const exists = prev.salaryRecordFormats.includes(format);
-      return {
-        ...prev,
-        salaryRecordFormats: exists
-          ? prev.salaryRecordFormats.filter((item) => item !== format)
-          : [...prev.salaryRecordFormats, format],
-      };
-    });
-  }, []);
+  const toggleCashSalaryFormat = useCallback(
+    (format: SalaryRecordFormat) => {
+      updateCashSalaryData((prev) => {
+        const exists = prev.salaryRecordFormats.includes(format);
+        return {
+          ...prev,
+          salaryRecordFormats: exists
+            ? prev.salaryRecordFormats.filter((item) => item !== format)
+            : [...prev.salaryRecordFormats, format],
+        };
+      });
+    },
+    [updateCashSalaryData],
+  );
 
-  const handleSwitchTab = useCallback((tab: PDTab) => {
-    setActiveTab(tab);
-    setActiveSection(getDefaultSectionForTab(tab));
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
+  // Multi-draft lifecycle handlers
+  const handleSwitchTab = useCallback(
+    (tab: PDTab) => {
+      const existingForTab = drafts.filter((d) => d.tab === tab);
+      if (existingForTab.length === 0) {
+        const fresh = createNewDraft(tab);
+        setDrafts((prev) => [fresh, ...prev]);
+        setActiveDraftIds((prev) => ({ ...prev, [tab]: fresh.id }));
+      } else {
+        const currentId = activeDraftIds[tab];
+        if (!currentId || !existingForTab.some((d) => d.id === currentId)) {
+          setActiveDraftIds((prev) => ({ ...prev, [tab]: existingForTab[0].id }));
+        }
+      }
+      setActiveTab(tab);
+      setActiveSection(getDefaultSectionForTab(tab));
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [drafts, activeDraftIds],
+  );
+
+  const handleCreateDraft = useCallback(
+    (tab: PDTab) => {
+      const fresh = createNewDraft(tab);
+      setDrafts((prev) => [fresh, ...prev]);
+      setActiveDraftIds((prev) => ({ ...prev, [tab]: fresh.id }));
+      setActiveTab(tab);
+      setActiveSection(getDefaultSectionForTab(tab));
+      showToast(`Created new ${getTabShortLabel(tab)} draft.`);
+    },
+    [showToast],
+  );
+
+  const handleSelectDraft = useCallback(
+    (draft: SavedDraft) => {
+      setActiveTab(draft.tab);
+      setActiveDraftIds((prev) => ({ ...prev, [draft.tab]: draft.id }));
+      setActiveSection(getDefaultSectionForTab(draft.tab));
+      const meta = getDraftSummaryMeta(draft);
+      showToast(`Opened "${meta.title}"`);
+    },
+    [showToast],
+  );
+
+  const handleDuplicateDraft = useCallback(
+    (draft: SavedDraft) => {
+      const copy = cloneDraft(draft);
+      setDrafts((prev) => [copy, ...prev]);
+      setActiveDraftIds((prev) => ({ ...prev, [copy.tab]: copy.id }));
+      setActiveTab(copy.tab);
+      setActiveSection(getDefaultSectionForTab(copy.tab));
+      showToast(`Duplicated "${getDraftSummaryMeta(draft).title}".`);
+    },
+    [showToast],
+  );
+
+  const handleConfirmDeleteDraft = useCallback(() => {
+    if (!draftPendingDelete) return;
+    const deleting = draftPendingDelete;
+    const remaining = drafts.filter((d) => d.id !== deleting.id);
+    const remainingForTab = remaining.filter((d) => d.tab === deleting.tab);
+
+    let nextDrafts = remaining;
+    const nextActiveMap: ActiveDraftMap = { ...activeDraftIds };
+
+    if (deleting.tab === activeTab) {
+      if (remainingForTab.length > 0) {
+        if (nextActiveMap[deleting.tab] === deleting.id) {
+          nextActiveMap[deleting.tab] = remainingForTab[0].id;
+        }
+      } else {
+        const fresh = createNewDraft(deleting.tab);
+        nextDrafts = [fresh, ...remaining];
+        nextActiveMap[deleting.tab] = fresh.id;
+      }
+    } else if (nextActiveMap[deleting.tab] === deleting.id) {
+      nextActiveMap[deleting.tab] = remainingForTab[0]?.id;
+    }
+
+    setDrafts(nextDrafts);
+    setActiveDraftIds(nextActiveMap);
+    setDraftPendingDelete(null);
+    showToast(`Deleted "${getDraftSummaryMeta(deleting).title}".`);
+  }, [draftPendingDelete, drafts, activeDraftIds, activeTab, showToast]);
 
   const handleLoadSample = useCallback(() => {
     if (activeTab === 'salaried') {
-      setFormData(createSampleFormData());
-      showToast('Salaried PD sample data loaded.');
+      updateSalariedData(() => createSampleFormData());
+      showToast('Salaried PD sample data loaded into current draft.');
     } else if (activeTab === 'business') {
-      setBusinessData(createSampleBusinessFormData());
-      showToast('Business PD sample data loaded.');
+      updateBusinessData(() => createSampleBusinessFormData());
+      showToast('Business PD sample data loaded into current draft.');
     } else {
-      setCashSalaryData(createSampleCashSalaryFormData());
-      showToast('Cash Salary Verification sample data loaded.');
+      updateCashSalaryData(() => createSampleCashSalaryFormData());
+      showToast('Cash Salary Verification sample data loaded into current draft.');
     }
-  }, [activeTab, showToast]);
+  }, [
+    activeTab,
+    updateSalariedData,
+    updateBusinessData,
+    updateCashSalaryData,
+    showToast,
+  ]);
 
   const handleConfirmClear = useCallback(() => {
     if (activeTab === 'salaried') {
-      setFormData(createEmptyFormData());
-      showToast('Salaried PD form cleared.');
+      updateSalariedData(() => createEmptyFormData());
+      showToast('Current Salaried PD draft cleared.');
     } else if (activeTab === 'business') {
-      setBusinessData(createEmptyBusinessFormData());
-      showToast('Business PD form cleared.');
+      updateBusinessData(() => createEmptyBusinessFormData());
+      showToast('Current Business PD draft cleared.');
     } else {
-      setCashSalaryData(createEmptyCashSalaryFormData());
-      showToast('Cash Salary Verification form cleared.');
+      updateCashSalaryData(() => createEmptyCashSalaryFormData());
+      showToast('Current Cash Salary Verification draft cleared.');
     }
     setClearModalOpen(false);
-  }, [activeTab, showToast]);
+  }, [
+    activeTab,
+    updateSalariedData,
+    updateBusinessData,
+    updateCashSalaryData,
+    showToast,
+  ]);
+
+  const handleExportDraftPdf = useCallback(
+    (draft: SavedDraft) => {
+      try {
+        const filename =
+          draft.tab === 'salaried'
+            ? exportPDReportPdf(draft.data)
+            : draft.tab === 'business'
+              ? exportBusinessPDReportPdf(draft.data)
+              : exportCashSalaryReportPdf(draft.data);
+        showToast(`Exported ${filename}`);
+      } catch {
+        showToast('Could not generate PDF. Please check your entries and try again.');
+      }
+    },
+    [showToast],
+  );
 
   const handleDownloadPdf = useCallback(() => {
     try {
@@ -860,80 +1030,33 @@ export default function App() {
       const reader = new FileReader();
       reader.onload = () => {
         try {
-          const parsed = JSON.parse(String(reader.result)) as Record<string, unknown>;
+          const parsed = JSON.parse(String(reader.result)) as Record<
+            string,
+            unknown
+          >;
+          let imported: SavedDraft;
           if (activeTab === 'salaried') {
-            const base = createEmptyFormData();
-            const p = parsed as Partial<PDFormData>;
-            setFormData({
-              ...base,
-              ...p,
-              coApplicants: Array.isArray(p.coApplicants)
-                ? p.coApplicants
-                : base.coApplicants,
-              priorWork: Array.isArray(p.priorWork) ? p.priorWork : base.priorWork,
-              otherIncome: Array.isArray(p.otherIncome)
-                ? p.otherIncome
-                : base.otherIncome,
-              bankingDetails: Array.isArray(p.bankingDetails)
-                ? p.bankingDetails
-                : base.bankingDetails,
-              otherLoans: Array.isArray(p.otherLoans) ? p.otherLoans : base.otherLoans,
-              assetsAndInvestments: Array.isArray(p.assetsAndInvestments)
-                ? p.assetsAndInvestments
-                : base.assetsAndInvestments,
-              ocrSources: Array.isArray(p.ocrSources) ? p.ocrSources : base.ocrSources,
-              references: Array.isArray(p.references) ? p.references : base.references,
-            });
+            imported = createNewDraft(
+              'salaried',
+              sanitizeSalariedData(parsed as Partial<PDFormData>),
+            );
           } else if (activeTab === 'business') {
-            const base = createEmptyBusinessFormData();
-            const p = parsed as Partial<BusinessPDFormData>;
-            setBusinessData({
-              ...base,
-              ...p,
-              registrations: Array.isArray(p.registrations)
-                ? p.registrations
-                : base.registrations,
-              documentsVerified: Array.isArray(p.documentsVerified)
-                ? p.documentsVerified
-                : base.documentsVerified,
-              businessIncomes: Array.isArray(p.businessIncomes)
-                ? p.businessIncomes
-                : base.businessIncomes,
-              businessExpenses: Array.isArray(p.businessExpenses)
-                ? p.businessExpenses
-                : base.businessExpenses,
-              additionalIncomes: Array.isArray(p.additionalIncomes)
-                ? p.additionalIncomes
-                : base.additionalIncomes,
-              coAppClubbedIncomes: Array.isArray(p.coAppClubbedIncomes)
-                ? p.coAppClubbedIncomes
-                : base.coAppClubbedIncomes,
-              householdExpenses: Array.isArray(p.householdExpenses)
-                ? p.householdExpenses
-                : base.householdExpenses,
-              existingLoans: Array.isArray(p.existingLoans)
-                ? p.existingLoans
-                : base.existingLoans,
-              personalAssets: Array.isArray(p.personalAssets)
-                ? p.personalAssets
-                : base.personalAssets,
-              businessReferences: Array.isArray(p.businessReferences)
-                ? p.businessReferences
-                : base.businessReferences,
-              tpcChecks: Array.isArray(p.tpcChecks) ? p.tpcChecks : base.tpcChecks,
-            });
+            imported = createNewDraft(
+              'business',
+              sanitizeBusinessData(parsed as Partial<BusinessPDFormData>),
+            );
           } else {
-            const base = createEmptyCashSalaryFormData();
-            const p = parsed as Partial<CashSalaryFormData>;
-            setCashSalaryData({
-              ...base,
-              ...p,
-              salaryRecordFormats: Array.isArray(p.salaryRecordFormats)
-                ? p.salaryRecordFormats
-                : base.salaryRecordFormats,
-            });
+            imported = createNewDraft(
+              'cash_salary',
+              sanitizeCashSalaryData(parsed as Partial<CashSalaryFormData>),
+            );
           }
-          showToast(`Imported draft from ${file.name}`);
+          setDrafts((prev) => [imported, ...prev]);
+          setActiveDraftIds((prev) => ({
+            ...prev,
+            [imported.tab]: imported.id,
+          }));
+          showToast(`Imported "${file.name}" as a new draft.`);
         } catch {
           showToast('Invalid JSON file. Please select a valid draft export.');
         }
@@ -1015,7 +1138,63 @@ export default function App() {
       {/* Main Desktop SaaS Workspace */}
       <div className="print-full-width mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:grid lg:grid-cols-[260px_minmax(0,1fr)] lg:items-start lg:gap-8 lg:px-8 lg:py-8">
         {/* Left Sticky Sidebar (Desktop) */}
-        <aside className="no-print sticky top-20 hidden flex-col gap-6 lg:flex">
+        <aside className="no-print sticky top-20 hidden flex-col gap-5 lg:flex">
+          {/* Quick Drafts Switcher in Sidebar */}
+          <div className="rounded-xl border border-slate-200 bg-white p-3">
+            <div className="flex items-center justify-between gap-2 px-1 pb-2">
+              <button
+                type="button"
+                onClick={() => handleJumpToSection('saved-drafts-panel')}
+                className="text-left text-xs font-semibold text-slate-700 hover:text-blue-700"
+              >
+                Saved Drafts ({drafts.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCreateDraft(activeTab)}
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold text-blue-700 transition-colors hover:bg-blue-50"
+              >
+                <Plus className="h-3 w-3" aria-hidden="true" />
+                <span>New</span>
+              </button>
+            </div>
+            <ul className="max-h-40 space-y-0.5 overflow-y-auto">
+              {drafts.slice(0, 6).map((draft) => {
+                const meta = getDraftSummaryMeta(draft);
+                const isOpen = draft.id === activeDraftId;
+                return (
+                  <li key={draft.id}>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectDraft(draft)}
+                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors ${
+                        isOpen
+                          ? 'bg-blue-50 font-semibold text-blue-800'
+                          : 'font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                      }`}
+                    >
+                      <span className="min-w-0 flex-1 truncate">
+                        {meta.title}
+                      </span>
+                      <span className="shrink-0 font-mono text-[10px] text-slate-400 tabular-nums">
+                        {meta.percent}%
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            {drafts.length > 6 && (
+              <button
+                type="button"
+                onClick={() => handleJumpToSection('saved-drafts-panel')}
+                className="mt-1.5 w-full rounded-md px-2 py-1 text-left text-[11px] font-medium text-blue-700 hover:bg-slate-50"
+              >
+                View all {drafts.length} drafts
+              </button>
+            )}
+          </div>
+
           <div className="rounded-xl border border-slate-200 bg-white p-4">
             <div className="flex items-baseline justify-between">
               <span className="text-xs font-semibold text-slate-700">
@@ -1276,6 +1455,18 @@ export default function App() {
             </button>
           </div>
 
+          {/* Saved Drafts Multi-Form Manager */}
+          <DraftsPanel
+            drafts={drafts}
+            activeDraftId={activeDraftId}
+            activeTab={activeTab}
+            onSelectDraft={handleSelectDraft}
+            onCreateDraft={handleCreateDraft}
+            onDuplicateDraft={handleDuplicateDraft}
+            onExportDraftPdf={handleExportDraftPdf}
+            onRequestDeleteDraft={setDraftPendingDelete}
+          />
+
           {/* Document Header & Workspace Actions */}
           <div className="flex flex-col gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-end sm:justify-between">
             <div className="min-w-0">
@@ -1287,11 +1478,21 @@ export default function App() {
                       ? 'Business Personal Discussion'
                       : 'Cash Salary Employment Verification'}
                 </span>
+                {activeDraftMeta && (
+                  <>
+                    <span className="no-print" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="no-print font-medium text-slate-700">
+                      {activeDraftMeta.title}
+                    </span>
+                  </>
+                )}
                 {lastSavedTime && (
                   <>
                     <span aria-hidden="true">·</span>
                     <span className="no-print font-mono tabular-nums">
-                      Draft saved {lastSavedTime}
+                      Saved {lastSavedTime}
                     </span>
                   </>
                 )}
@@ -2235,20 +2436,33 @@ export default function App() {
         </main>
       </div>
 
-      {/* Confirmation Modal */}
+      {/* Confirmation Modals */}
       <ConfirmDialog
         open={clearModalOpen}
-        title={`Clear ${
+        title={`Clear current ${
           activeTab === 'salaried'
             ? 'Salaried PD'
             : activeTab === 'business'
               ? 'Business PD'
               : 'Cash Salary Verification'
-        } form?`}
-        message="This will erase all entered fields, table rows, and the locally saved draft for the currently open tab. Other tabs will remain untouched."
-        confirmLabel="Clear Tab"
+        } draft?`}
+        message="This will erase all entered fields and table rows in the currently open draft. Your other saved drafts in the list will remain untouched."
+        confirmLabel="Clear Draft"
         onCancel={() => setClearModalOpen(false)}
         onConfirm={handleConfirmClear}
+      />
+
+      <ConfirmDialog
+        open={draftPendingDelete !== null}
+        title={`Delete "${
+          draftPendingDelete
+            ? getDraftSummaryMeta(draftPendingDelete).title
+            : 'draft'
+        }"?`}
+        message="This draft will be permanently removed from your saved drafts list on this device."
+        confirmLabel="Delete Draft"
+        onCancel={() => setDraftPendingDelete(null)}
+        onConfirm={handleConfirmDeleteDraft}
       />
 
       {/* Offline Status Banner */}
